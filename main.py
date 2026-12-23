@@ -4,6 +4,7 @@ import io
 import logging
 import re
 from contextlib import AsyncExitStack, asynccontextmanager, suppress
+from dataclasses import replace
 from pathlib import Path
 
 from fastapi import FastAPI, File, Form, HTTPException, UploadFile
@@ -17,7 +18,25 @@ from ravan_provider import BASE_URL, RavanProvider, validate_live_settings
 
 logger = logging.getLogger(__name__)
 PHONE_PATTERN = re.compile(r"\+?[0-9]+")
+COUNTRY_CODE = "91"
+INVALID_PHONE = "Phone must contain only digits, with an optional leading +."
 calls = []
+campaigns = []
+
+
+def normalize_phone(raw):
+    phone = raw.strip()
+    if not PHONE_PATTERN.fullmatch(phone):
+        return None
+    if phone.startswith("+"):
+        return phone
+    if len(phone) == 10:
+        return "+" + COUNTRY_CODE + phone
+    if len(phone) == 11 and phone.startswith("0"):
+        return "+" + COUNTRY_CODE + phone[1:]
+    if len(phone) == 12 and phone.startswith(COUNTRY_CODE):
+        return "+" + phone
+    return phone
 
 
 @asynccontextmanager
@@ -59,6 +78,17 @@ class CallRequest(BaseModel):
     phone: str
 
 
+class CampaignRequest(BaseModel):
+    name: str
+    user_id: str
+    phones: list[str]
+
+
+class Limits(BaseModel):
+    concurrency: int
+    cps: dict[str, int]
+
+
 def add_call(user_id, phone):
     call = {
         "id": len(calls) + 1,
@@ -85,9 +115,9 @@ async def home():
 async def create_call(request: CallRequest):
     if request.user_id not in USERS:
         raise HTTPException(status_code=400, detail="Unknown user. Use A, B or C.")
-    phone = request.phone.strip()
-    if not PHONE_PATTERN.fullmatch(phone):
-        raise HTTPException(status_code=400, detail="Phone must contain only digits, with an optional leading +.")
+    phone = normalize_phone(request.phone)
+    if phone is None:
+        raise HTTPException(status_code=400, detail=INVALID_PHONE)
     return add_call(request.user_id, phone)
 
 
@@ -107,8 +137,8 @@ async def upload_calls(user_id: str = Form(...), file: UploadFile = File(...)):
     valid_phones = []
     skipped = 0
     for row in reader:
-        phone = (row["phone"] or "").strip()
-        if PHONE_PATTERN.fullmatch(phone):
+        phone = normalize_phone(row["phone"] or "")
+        if phone:
             valid_phones.append(phone)
         else:
             skipped += 1
@@ -124,3 +154,73 @@ async def upload_calls(user_id: str = Form(...), file: UploadFile = File(...)):
 @app.get("/calls")
 async def list_calls():
     return calls
+
+
+def current_limits():
+    settings = app.state.scheduler.settings
+    return {"concurrency": settings.concurrency, "cps": dict(zip(USERS, settings.cps))}
+
+
+@app.get("/settings")
+async def get_settings():
+    return current_limits()
+
+
+@app.put("/settings")
+async def update_settings(limits: Limits):
+    if set(limits.cps) != set(USERS):
+        raise HTTPException(status_code=400, detail="Set CPS for users A, B and C.")
+    scheduler = app.state.scheduler
+    try:
+        scheduler.settings = replace(scheduler.settings, concurrency=limits.concurrency,
+                                     cps=tuple(limits.cps[user] for user in USERS))
+    except ValueError:
+        raise HTTPException(status_code=400, detail="Limits must be whole numbers of 0 or more.")
+    scheduler.notify()
+    return current_limits()
+
+
+@app.post("/campaigns")
+async def create_campaign(request: CampaignRequest):
+    if request.user_id not in USERS:
+        raise HTTPException(status_code=400, detail="Unknown user. Use A, B or C.")
+    name = request.name.strip()
+    if not name:
+        raise HTTPException(status_code=400, detail="Enter a campaign name.")
+    if not request.phones:
+        raise HTTPException(status_code=400, detail="Select at least one number.")
+    phones = []
+    for raw in request.phones:
+        phone = normalize_phone(raw)
+        if phone is None:
+            raise HTTPException(status_code=400, detail=f"Invalid number: {raw.strip()}. {INVALID_PHONE}")
+        phones.append(phone)
+    campaign = {
+        "id": len(campaigns) + 1,
+        "name": name,
+        "user_id": request.user_id,
+        "phones": phones,
+        "status": "draft",
+        "call_ids": [],
+    }
+    campaigns.append(campaign)
+    return campaign
+
+
+@app.get("/campaigns")
+async def list_campaigns():
+    return campaigns
+
+
+@app.post("/campaigns/{campaign_id}/call")
+async def call_campaign(campaign_id: int):
+    campaign = next((item for item in campaigns if item["id"] == campaign_id), None)
+    if campaign is None:
+        raise HTTPException(status_code=404, detail="Campaign not found.")
+    if campaign["status"] != "draft":
+        raise HTTPException(status_code=400, detail="This campaign has already been called.")
+    for phone in campaign["phones"]:
+        call = add_call(campaign["user_id"], phone)
+        campaign["call_ids"].append(call["id"])
+    campaign["status"] = "called"
+    return campaign

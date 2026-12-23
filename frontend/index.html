@@ -89,7 +89,9 @@
     }
 
     select,
+    textarea,
     input[type="text"],
+    input[type="number"],
     input[type="file"] {
       width: 100%;
       padding: 8px 10px;
@@ -214,6 +216,88 @@
       color: #64748b;
       text-align: center;
     }
+
+    textarea {
+      min-height: 80px;
+      font-family: ui-monospace, Consolas, monospace;
+      resize: vertical;
+    }
+
+    button.secondary {
+      border: 1px solid #cbd5e1;
+      background: #fff;
+      color: #334155;
+    }
+
+    button.secondary:hover {
+      background: #f1f5f9;
+    }
+
+    button.small {
+      padding: 4px 10px;
+      font-size: 12px;
+    }
+
+    .limits {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+      gap: 12px;
+      align-items: end;
+    }
+
+    .toolbar {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 8px;
+      margin-top: 12px;
+    }
+
+    .number-list {
+      max-height: 220px;
+      margin: 12px 0 0;
+      padding: 0;
+      overflow-y: auto;
+      border: 1px solid #e2e8f0;
+      border-radius: 6px;
+      list-style: none;
+    }
+
+    .number-list li {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      padding: 6px 10px;
+      border-bottom: 1px solid #f1f5f9;
+    }
+
+    .number-list li:last-child {
+      border-bottom: none;
+    }
+
+    .number-list label {
+      display: flex;
+      flex: 1;
+      align-items: center;
+      gap: 10px;
+      margin: 0;
+      color: #0f172a;
+      font-size: 13px;
+      font-weight: 400;
+      cursor: pointer;
+    }
+
+    .draft {
+      border-color: #cbd5e1;
+      background: #f1f5f9;
+      color: #334155;
+    }
+
+    .called {
+      border-color: #93c5fd;
+      background: #dbeafe;
+      color: #1e40af;
+    }
   </style>
 </head>
 
@@ -249,6 +333,31 @@
       </div>
     </section>
 
+    <form id="limits-form" class="card">
+      <h2>Limits</h2>
+      <div class="limits">
+        <div>
+          <label for="limit-concurrency">Concurrency (shared slots)</label>
+          <input id="limit-concurrency" type="number" min="0" step="1" />
+        </div>
+        <div>
+          <label for="limit-cps-A">CPS user A</label>
+          <input id="limit-cps-A" type="number" min="0" step="1" />
+        </div>
+        <div>
+          <label for="limit-cps-B">CPS user B</label>
+          <input id="limit-cps-B" type="number" min="0" step="1" />
+        </div>
+        <div>
+          <label for="limit-cps-C">CPS user C</label>
+          <input id="limit-cps-C" type="number" min="0" step="1" />
+        </div>
+        <button id="limits-button" type="submit">Save limits</button>
+      </div>
+      <p class="hint">Applies immediately to calls that have not started yet. Restarting the server resets the limits.</p>
+      <div id="limits-message" class="message hidden"></div>
+    </form>
+
     <section class="card">
       <label for="user">Submit as user</label>
       <select id="user">
@@ -263,10 +372,10 @@
         <h2>Single Call</h2>
         <label for="phone">Phone number</label>
         <div class="row">
-          <input id="phone" type="text" placeholder="+14155550199" />
+          <input id="phone" type="text" placeholder="8800632278" />
           <button id="single-button" type="submit">Queue call</button>
         </div>
-        <p class="hint">Digits only, with an optional leading +.</p>
+        <p class="hint">10-digit numbers get +91 automatically. For other countries, start with +.</p>
         <div id="single-message" class="message hidden"></div>
       </form>
 
@@ -277,9 +386,49 @@
           <input id="file" type="file" accept=".csv,text/csv" />
           <button id="upload-button" type="submit">Upload</button>
         </div>
-        <p class="hint">The file needs a <span class="mono">phone</span> column.</p>
+        <p class="hint">The file needs a <span class="mono">phone</span> column. Numbers with or without +91 both work.</p>
         <div id="upload-message" class="message hidden"></div>
       </form>
+    </section>
+
+    <section class="card">
+      <h2>Numbers</h2>
+      <label for="numbers-input">Add numbers (one per line or separated by commas)</label>
+      <textarea id="numbers-input" placeholder="+918800632278&#10;+917078665141"></textarea>
+      <div class="toolbar">
+        <button id="add-numbers-button" type="button">Add numbers</button>
+        <button id="select-all-button" class="secondary" type="button">Select all</button>
+        <button id="unselect-all-button" class="secondary" type="button">Unselect all</button>
+        <span id="selected-count" class="hint">0 of 0 selected</span>
+      </div>
+      <p class="hint">10-digit numbers get +91 automatically. For other countries, start with + and the country code.</p>
+      <ul id="number-list" class="number-list hidden"></ul>
+      <div class="toolbar">
+        <input id="campaign-name" type="text" placeholder="Campaign name" style="max-width: 320px" />
+        <button id="create-campaign-button" type="button">Create campaign</button>
+      </div>
+      <p class="hint">The campaign uses the selected numbers and the user chosen above.</p>
+      <div id="numbers-message" class="message hidden"></div>
+    </section>
+
+    <section class="card">
+      <h2>Campaigns</h2>
+      <table>
+        <thead>
+          <tr>
+            <th>ID</th>
+            <th>Name</th>
+            <th>User</th>
+            <th>Numbers</th>
+            <th>Status</th>
+            <th>Progress</th>
+            <th></th>
+          </tr>
+        </thead>
+        <tbody id="campaigns-body"></tbody>
+      </table>
+      <div id="campaigns-empty" class="empty">No campaigns yet.</div>
+      <div id="campaigns-message" class="message hidden"></div>
     </section>
 
     <section class="card">
@@ -373,6 +522,8 @@
       }
     }
 
+    let latestCalls = [];
+
     async function loadCalls() {
       const backendError = document.getElementById("backend-error");
       try {
@@ -380,12 +531,281 @@
         if (!response.ok) {
           throw new Error("Backend error");
         }
-        renderCalls(await response.json());
+        latestCalls = await response.json();
+        renderCalls(latestCalls);
+        await loadCampaigns();
         backendError.classList.add("hidden");
       } catch (error) {
         backendError.classList.remove("hidden");
       }
     }
+
+    let numbers = [];
+
+    function normalizePhone(raw) {
+      const phone = raw.trim();
+      if (!/^\+?[0-9]+$/.test(phone)) {
+        return null;
+      }
+      if (phone.startsWith("+")) {
+        return phone;
+      }
+      if (phone.length === 10) {
+        return "+91" + phone;
+      }
+      if (phone.length === 11 && phone.startsWith("0")) {
+        return "+91" + phone.slice(1);
+      }
+      if (phone.length === 12 && phone.startsWith("91")) {
+        return "+" + phone;
+      }
+      return phone;
+    }
+
+    function renderNumbers() {
+      const list = document.getElementById("number-list");
+      list.innerHTML = "";
+
+      numbers.forEach((item, index) => {
+        const row = document.createElement("li");
+
+        const label = document.createElement("label");
+        const checkbox = document.createElement("input");
+        checkbox.type = "checkbox";
+        checkbox.checked = item.selected;
+        checkbox.addEventListener("change", () => {
+          item.selected = checkbox.checked;
+          renderNumbers();
+        });
+        const phone = document.createElement("span");
+        phone.className = "mono";
+        phone.textContent = item.phone;
+        label.append(checkbox, phone);
+
+        const remove = document.createElement("button");
+        remove.type = "button";
+        remove.className = "secondary small";
+        remove.textContent = "Remove";
+        remove.addEventListener("click", () => {
+          numbers.splice(index, 1);
+          renderNumbers();
+        });
+
+        row.append(label, remove);
+        list.appendChild(row);
+      });
+
+      list.classList.toggle("hidden", numbers.length === 0);
+      const selected = numbers.filter((item) => item.selected).length;
+      document.getElementById("selected-count").textContent = selected + " of " + numbers.length + " selected";
+    }
+
+    document.getElementById("add-numbers-button").addEventListener("click", () => {
+      const input = document.getElementById("numbers-input");
+      const message = document.getElementById("numbers-message");
+      const entries = input.value.split(/[\n,]/).map((value) => value.trim()).filter((value) => value);
+
+      if (entries.length === 0) {
+        showMessage(message, "Enter at least one number.", "error");
+        return;
+      }
+
+      const invalid = entries.filter((entry) => normalizePhone(entry) === null);
+      let added = 0;
+      for (const entry of entries) {
+        const phone = normalizePhone(entry);
+        if (phone && !numbers.some((item) => item.phone === phone)) {
+          numbers.push({ phone: phone, selected: true });
+          added += 1;
+        }
+      }
+
+      renderNumbers();
+      input.value = invalid.join("\n");
+      if (invalid.length > 0) {
+        showMessage(message, "Added " + added + ". Not added (invalid): " + invalid.join(", "), "error");
+      } else {
+        showMessage(message, "Added " + added + " number(s).", "success");
+      }
+    });
+
+    document.getElementById("select-all-button").addEventListener("click", () => {
+      numbers.forEach((item) => (item.selected = true));
+      renderNumbers();
+    });
+
+    document.getElementById("unselect-all-button").addEventListener("click", () => {
+      numbers.forEach((item) => (item.selected = false));
+      renderNumbers();
+    });
+
+    document.getElementById("create-campaign-button").addEventListener("click", async () => {
+      const button = document.getElementById("create-campaign-button");
+      const nameInput = document.getElementById("campaign-name");
+      const message = document.getElementById("numbers-message");
+      const phones = numbers.filter((item) => item.selected).map((item) => item.phone);
+
+      if (phones.length === 0) {
+        showMessage(message, "Select at least one number.", "error");
+        return;
+      }
+      if (!nameInput.value.trim()) {
+        showMessage(message, "Enter a campaign name.", "error");
+        return;
+      }
+
+      button.disabled = true;
+      try {
+        const response = await fetch("/campaigns", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ name: nameInput.value.trim(), user_id: userSelect.value, phones: phones }),
+        });
+        if (response.ok) {
+          const campaign = await response.json();
+          showMessage(message, "Created campaign \"" + campaign.name + "\" with " + campaign.phones.length + " number(s). Press Call in Campaigns to start.", "success");
+          nameInput.value = "";
+          loadCampaigns();
+        } else {
+          showMessage(message, await readError(response), "error");
+        }
+      } catch (error) {
+        showMessage(message, "Cannot reach the backend.", "error");
+      }
+      button.disabled = false;
+    });
+
+    const callingCampaigns = new Set();
+
+    function campaignProgress(campaign) {
+      if (campaign.call_ids.length === 0) {
+        return "—";
+      }
+      const rows = latestCalls.filter((call) => campaign.call_ids.includes(call.id));
+      return ["queued", "active", "completed", "failed"]
+        .map((name) => rows.filter((call) => call.status === name).length + " " + name)
+        .join(" · ");
+    }
+
+    function renderCampaigns(campaigns) {
+      const body = document.getElementById("campaigns-body");
+      body.innerHTML = "";
+
+      for (const campaign of campaigns) {
+        const row = document.createElement("tr");
+        const cells = [campaign.id, campaign.name, campaign.user_id, campaign.phones.length];
+        for (const value of cells) {
+          const cell = document.createElement("td");
+          cell.textContent = value;
+          row.appendChild(cell);
+        }
+
+        const status = document.createElement("td");
+        const badge = document.createElement("span");
+        badge.className = "badge " + campaign.status;
+        badge.textContent = campaign.status;
+        status.appendChild(badge);
+
+        const progress = document.createElement("td");
+        progress.textContent = campaignProgress(campaign);
+
+        const action = document.createElement("td");
+        if (campaign.status === "draft") {
+          const button = document.createElement("button");
+          button.type = "button";
+          button.className = "small";
+          button.textContent = "Call";
+          button.disabled = callingCampaigns.has(campaign.id);
+          button.addEventListener("click", () => callCampaign(campaign));
+          action.appendChild(button);
+        }
+
+        row.append(status, progress, action);
+        body.appendChild(row);
+      }
+
+      document.getElementById("campaigns-empty").classList.toggle("hidden", campaigns.length > 0);
+    }
+
+    async function loadCampaigns() {
+      const response = await fetch("/campaigns");
+      if (response.ok) {
+        renderCampaigns(await response.json());
+      }
+    }
+
+    async function callCampaign(campaign) {
+      const message = document.getElementById("campaigns-message");
+      if (!confirm("Call " + campaign.phones.length + " number(s) in \"" + campaign.name + "\" now?")) {
+        return;
+      }
+
+      callingCampaigns.add(campaign.id);
+      loadCampaigns();
+      try {
+        const response = await fetch("/campaigns/" + campaign.id + "/call", { method: "POST" });
+        if (response.ok) {
+          showMessage(message, "Campaign \"" + campaign.name + "\" queued for calling.", "success");
+        } else {
+          showMessage(message, await readError(response), "error");
+        }
+      } catch (error) {
+        showMessage(message, "Cannot reach the backend.", "error");
+      }
+      callingCampaigns.delete(campaign.id);
+      loadCalls();
+    }
+
+    async function loadLimits() {
+      try {
+        const response = await fetch("/settings");
+        if (response.ok) {
+          const limits = await response.json();
+          document.getElementById("limit-concurrency").value = limits.concurrency;
+          for (const user of ["A", "B", "C"]) {
+            document.getElementById("limit-cps-" + user).value = limits.cps[user];
+          }
+        }
+      } catch (error) {
+      }
+    }
+
+    document.getElementById("limits-form").addEventListener("submit", async (event) => {
+      event.preventDefault();
+      const button = document.getElementById("limits-button");
+      const message = document.getElementById("limits-message");
+      const limits = {
+        concurrency: Number(document.getElementById("limit-concurrency").value),
+        cps: {},
+      };
+      for (const user of ["A", "B", "C"]) {
+        limits.cps[user] = Number(document.getElementById("limit-cps-" + user).value);
+      }
+
+      const values = [limits.concurrency, limits.cps.A, limits.cps.B, limits.cps.C];
+      if (values.some((value) => !Number.isInteger(value) || value < 0)) {
+        showMessage(message, "Limits must be whole numbers of 0 or more.", "error");
+        return;
+      }
+
+      button.disabled = true;
+      try {
+        const response = await fetch("/settings", {
+          method: "PUT",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(limits),
+        });
+        if (response.ok) {
+          const saved = await response.json();
+          showMessage(message, "Saved: concurrency " + saved.concurrency + ", CPS A " + saved.cps.A + ", B " + saved.cps.B + ", C " + saved.cps.C + ".", "success");
+        } else {
+          showMessage(message, await readError(response), "error");
+        }
+      } catch (error) {
+        showMessage(message, "Cannot reach the backend.", "error");
+      }
+      button.disabled = false;
+    });
 
     document.getElementById("single-form").addEventListener("submit", async (event) => {
       event.preventDefault();
@@ -452,6 +872,7 @@
       button.disabled = false;
     });
 
+    loadLimits();
     loadCalls();
     setInterval(loadCalls, 2000);
   </script>
