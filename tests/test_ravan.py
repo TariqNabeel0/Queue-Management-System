@@ -24,8 +24,9 @@ def client_for(handler):
 
 
 def accepted():
-    return httpx.Response(200, json={"success": True, "session_id": SESSION,
-                                     "access_token": "fixture-access-token"})
+    return httpx.Response(200, json={"success": True, "message": "call created successfully",
+                                     "data": {"access_token": "", "room_id": f"call_{SESSION}",
+                                              "session_id": SESSION, "url": ""}})
 
 
 def detail(status, session=SESSION):

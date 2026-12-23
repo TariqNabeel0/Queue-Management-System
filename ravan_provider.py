@@ -76,8 +76,9 @@ class RavanProvider:
             return None
 
         body = response_object(response)
-        provider_id = session_uuid(body.get("session_id")) if body is not None else None
-        if body is not None and body.get("success") is False and "session_id" not in body:
+        payload = body.get("data") if body is not None and isinstance(body.get("data"), dict) else body
+        provider_id = session_uuid(payload.get("session_id")) if payload is not None else None
+        if body is not None and body.get("success") is False and "session_id" not in payload:
             logger.warning("provider_create_rejected call_id=%s reason=provider_rejection", call_id)
             return False
         if body is None or body.get("success") is not True or provider_id is None:
