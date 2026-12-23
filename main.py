@@ -1,18 +1,57 @@
+import asyncio
 import csv
 import io
+import logging
 import re
+from contextlib import AsyncExitStack, asynccontextmanager, suppress
 from pathlib import Path
 
 from fastapi import FastAPI, File, Form, HTTPException, UploadFile
 from fastapi.responses import FileResponse
+from httpx import AsyncClient
 from pydantic import BaseModel
 
-app = FastAPI(title="Voice Call Queue")
+from queue_config import QueueSettings
+from queue_scheduler import USERS, Scheduler, Simulator
+from ravan_provider import BASE_URL, RavanProvider, validate_live_settings
 
-USERS = {"A", "B", "C"}
+logger = logging.getLogger(__name__)
 PHONE_PATTERN = re.compile(r"\+?[0-9]+")
-
 calls = []
+
+
+@asynccontextmanager
+async def lifespan(application: FastAPI):
+    if getattr(application.state, "queue_lifespan_active", False):
+        raise RuntimeError("A scheduler is already running for this application")
+    application.state.queue_lifespan_active = True
+    try:
+        settings = QueueSettings.from_env()
+        async with AsyncExitStack() as resources:
+            if settings.mode == "live":
+                validate_live_settings(settings)
+                client = await resources.enter_async_context(AsyncClient(
+                    base_url=BASE_URL, headers={"X-Api-Key": settings.ravan_api_key},
+                    timeout=settings.request_timeout, follow_redirects=False,
+                ))
+                handler = RavanProvider(settings, client)
+            else:
+                handler = Simulator(settings)
+            scheduler = Scheduler(calls, settings, handler)
+            application.state.scheduler = scheduler
+            task = asyncio.create_task(scheduler.run(), name="queue-scheduler")
+            try:
+                yield
+            finally:
+                task.cancel()
+                with suppress(asyncio.CancelledError):
+                    await task
+    finally:
+        application.state.scheduler = None
+        application.state.queue_lifespan_active = False
+
+
+app = FastAPI(title="Voice Call Queue", lifespan=lifespan)
 
 
 class CallRequest(BaseModel):
@@ -30,6 +69,10 @@ def add_call(user_id, phone):
         "ended_at": None,
     }
     calls.append(call)
+    logger.info("call_queued call_id=%s user_id=%s", call["id"], user_id)
+    scheduler = getattr(app.state, "scheduler", None)
+    if scheduler is not None:
+        scheduler.notify()
     return call
 
 
