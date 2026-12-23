@@ -1,0 +1,11 @@
+.env
+.env.*
+!.env.example
+.venv/
+.test-tools/
+__pycache__/
+.pytest_cache/
+*.py[cod]
+node_modules/
+dist/
+*.scheduler.lock
