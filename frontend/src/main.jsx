@@ -1,12 +1,16 @@
-import React from 'react'
-import { createRoot } from 'react-dom/client'
+import { StrictMode } from "react";
+import { createRoot } from "react-dom/client";
+import { BrowserRouter } from "react-router-dom";
+import { AuthProvider } from "./context/AuthContext";
+import App from "./App";
+import "./index.css";
 
-const apiBaseUrl = import.meta.env.VITE_API_BASE_URL || 'http://localhost:8000'
-
-createRoot(document.getElementById('root')).render(
-  <main>
-    <h1>Voice Agent Call Queue</h1>
-    <a href={new URL('/docs', apiBaseUrl).href}>Backend API reference</a>
-  </main>,
-)
-
+createRoot(document.getElementById("root")).render(
+  <StrictMode>
+    <BrowserRouter>
+      <AuthProvider>
+        <App />
+      </AuthProvider>
+    </BrowserRouter>
+  </StrictMode>
+);
