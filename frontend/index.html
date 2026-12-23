@@ -1,0 +1,460 @@
+<!doctype html>
+<html lang="en">
+
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Voice Agent Call Queue</title>
+  <style>
+    * {
+      box-sizing: border-box;
+    }
+
+    body {
+      margin: 0;
+      background: #f8fafc;
+      color: #0f172a;
+      font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+      font-size: 14px;
+      line-height: 1.5;
+    }
+
+    main {
+      max-width: 1100px;
+      margin: 0 auto;
+      padding: 24px 16px;
+      display: flex;
+      flex-direction: column;
+      gap: 16px;
+    }
+
+    h1 {
+      margin: 0;
+      font-size: 20px;
+    }
+
+    h2 {
+      margin: 0 0 12px;
+      font-size: 14px;
+    }
+
+    .subtitle {
+      margin: 2px 0 0;
+      color: #475569;
+      font-size: 13px;
+    }
+
+    .card {
+      background: #fff;
+      border: 1px solid #e2e8f0;
+      border-radius: 8px;
+      padding: 16px;
+      box-shadow: 0 1px 2px rgba(15, 23, 42, 0.05);
+    }
+
+    .stats {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+      gap: 12px;
+    }
+
+    .stat-label {
+      color: #475569;
+      font-size: 12px;
+      font-weight: 500;
+    }
+
+    .stat-value {
+      font-size: 26px;
+      font-weight: 700;
+    }
+
+    .forms {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+      gap: 16px;
+    }
+
+    label {
+      display: block;
+      margin-bottom: 4px;
+      color: #475569;
+      font-size: 12px;
+      font-weight: 600;
+    }
+
+    .row {
+      display: flex;
+      gap: 8px;
+    }
+
+    select,
+    input[type="text"],
+    input[type="file"] {
+      width: 100%;
+      padding: 8px 10px;
+      border: 1px solid #cbd5e1;
+      border-radius: 6px;
+      background: #fff;
+      font-size: 13px;
+    }
+
+    button {
+      padding: 8px 16px;
+      border: none;
+      border-radius: 6px;
+      background: #1d4ed8;
+      color: #fff;
+      font-size: 13px;
+      font-weight: 600;
+      white-space: nowrap;
+      cursor: pointer;
+    }
+
+    button:hover {
+      background: #1e40af;
+    }
+
+    button:disabled {
+      opacity: 0.55;
+      cursor: not-allowed;
+    }
+
+    .hint {
+      margin: 4px 0 0;
+      color: #64748b;
+      font-size: 12px;
+    }
+
+    .message {
+      margin-top: 12px;
+      padding: 8px 12px;
+      border-radius: 6px;
+      font-size: 12px;
+    }
+
+    .message.error {
+      border: 1px solid #fecaca;
+      background: #fef2f2;
+      color: #b91c1c;
+    }
+
+    .message.success {
+      border: 1px solid #a7f3d0;
+      background: #ecfdf5;
+      color: #065f46;
+    }
+
+    .hidden {
+      display: none;
+    }
+
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 13px;
+    }
+
+    th {
+      padding: 8px 12px;
+      background: #f1f5f9;
+      border-bottom: 1px solid #e2e8f0;
+      color: #475569;
+      font-size: 11px;
+      text-align: left;
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+    }
+
+    td {
+      padding: 8px 12px;
+      border-bottom: 1px solid #f1f5f9;
+    }
+
+    .mono {
+      font-family: ui-monospace, Consolas, monospace;
+    }
+
+    .badge {
+      display: inline-block;
+      padding: 2px 8px;
+      border: 1px solid;
+      border-radius: 999px;
+      font-size: 11px;
+      font-weight: 600;
+      text-transform: capitalize;
+    }
+
+    .queued {
+      border-color: #cbd5e1;
+      background: #f1f5f9;
+      color: #334155;
+    }
+
+    .active {
+      border-color: #93c5fd;
+      background: #dbeafe;
+      color: #1e40af;
+    }
+
+    .completed {
+      border-color: #a7f3d0;
+      background: #d1fae5;
+      color: #065f46;
+    }
+
+    .failed {
+      border-color: #fecaca;
+      background: #fee2e2;
+      color: #991b1b;
+    }
+
+    .empty {
+      padding: 32px;
+      color: #64748b;
+      text-align: center;
+    }
+  </style>
+</head>
+
+<body>
+  <main>
+    <div>
+      <h1>Voice Agent Call Queue</h1>
+      <p class="subtitle">Submit calls for a user and watch the queue move.</p>
+    </div>
+
+    <div id="backend-error" class="message error hidden">Cannot reach the backend. Retrying every 2 seconds.</div>
+
+    <section class="stats">
+      <div class="card">
+        <div class="stat-label">Total</div>
+        <div class="stat-value" id="count-total">0</div>
+      </div>
+      <div class="card">
+        <div class="stat-label">Queued</div>
+        <div class="stat-value" id="count-queued">0</div>
+      </div>
+      <div class="card">
+        <div class="stat-label">Active (shared across all users)</div>
+        <div class="stat-value" id="count-active" style="color: #1d4ed8">0</div>
+      </div>
+      <div class="card">
+        <div class="stat-label">Completed</div>
+        <div class="stat-value" id="count-completed" style="color: #047857">0</div>
+      </div>
+      <div class="card">
+        <div class="stat-label">Failed</div>
+        <div class="stat-value" id="count-failed" style="color: #b91c1c">0</div>
+      </div>
+    </section>
+
+    <section class="card">
+      <label for="user">Submit as user</label>
+      <select id="user">
+        <option value="A">A</option>
+        <option value="B">B</option>
+        <option value="C">C</option>
+      </select>
+    </section>
+
+    <section class="forms">
+      <form id="single-form" class="card">
+        <h2>Single Call</h2>
+        <label for="phone">Phone number</label>
+        <div class="row">
+          <input id="phone" type="text" placeholder="+14155550199" />
+          <button id="single-button" type="submit">Queue call</button>
+        </div>
+        <p class="hint">Digits only, with an optional leading +.</p>
+        <div id="single-message" class="message hidden"></div>
+      </form>
+
+      <form id="upload-form" class="card">
+        <h2>CSV Upload</h2>
+        <label for="file">CSV file</label>
+        <div class="row">
+          <input id="file" type="file" accept=".csv,text/csv" />
+          <button id="upload-button" type="submit">Upload</button>
+        </div>
+        <p class="hint">The file needs a <span class="mono">phone</span> column.</p>
+        <div id="upload-message" class="message hidden"></div>
+      </form>
+    </section>
+
+    <section class="card">
+      <h2>Requests</h2>
+      <table>
+        <thead>
+          <tr>
+            <th>ID</th>
+            <th>User</th>
+            <th>Phone</th>
+            <th>Status</th>
+            <th>Started (UTC)</th>
+            <th>Ended (UTC)</th>
+          </tr>
+        </thead>
+        <tbody id="calls-body"></tbody>
+      </table>
+      <div id="empty" class="empty">No requests yet.</div>
+    </section>
+  </main>
+
+  <script>
+    const userSelect = document.getElementById("user");
+
+    function showMessage(element, text, type) {
+      element.textContent = text;
+      element.className = "message " + type;
+    }
+
+    async function readError(response) {
+      try {
+        const data = await response.json();
+        if (typeof data.detail === "string") {
+          return data.detail;
+        }
+      } catch (error) {
+      }
+      return "Invalid input.";
+    }
+
+    function formatTime(value) {
+      if (!value) {
+        return "—";
+      }
+      const match = String(value).match(/T(\d{2}:\d{2}:\d{2}(\.\d+)?)/);
+      return match ? match[1].slice(0, 12) : value;
+    }
+
+    function renderCalls(calls) {
+      const body = document.getElementById("calls-body");
+      body.innerHTML = "";
+
+      for (const call of calls) {
+        const row = document.createElement("tr");
+
+        const id = document.createElement("td");
+        id.className = "mono";
+        id.textContent = call.id;
+
+        const user = document.createElement("td");
+        user.textContent = call.user_id;
+
+        const phone = document.createElement("td");
+        phone.className = "mono";
+        phone.textContent = call.phone;
+
+        const status = document.createElement("td");
+        const badge = document.createElement("span");
+        badge.className = "badge " + call.status;
+        badge.textContent = call.status;
+        status.appendChild(badge);
+
+        const started = document.createElement("td");
+        started.className = "mono";
+        started.textContent = formatTime(call.started_at);
+
+        const ended = document.createElement("td");
+        ended.className = "mono";
+        ended.textContent = formatTime(call.ended_at);
+
+        row.append(id, user, phone, status, started, ended);
+        body.appendChild(row);
+      }
+
+      document.getElementById("empty").classList.toggle("hidden", calls.length > 0);
+
+      document.getElementById("count-total").textContent = calls.length;
+      for (const name of ["queued", "active", "completed", "failed"]) {
+        const count = calls.filter((call) => call.status === name).length;
+        document.getElementById("count-" + name).textContent = count;
+      }
+    }
+
+    async function loadCalls() {
+      const backendError = document.getElementById("backend-error");
+      try {
+        const response = await fetch("/calls");
+        if (!response.ok) {
+          throw new Error("Backend error");
+        }
+        renderCalls(await response.json());
+        backendError.classList.add("hidden");
+      } catch (error) {
+        backendError.classList.remove("hidden");
+      }
+    }
+
+    document.getElementById("single-form").addEventListener("submit", async (event) => {
+      event.preventDefault();
+      const phoneInput = document.getElementById("phone");
+      const button = document.getElementById("single-button");
+      const message = document.getElementById("single-message");
+
+      const phone = phoneInput.value.trim();
+      if (!phone) {
+        showMessage(message, "Enter a phone number.", "error");
+        return;
+      }
+
+      button.disabled = true;
+      try {
+        const response = await fetch("/calls", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ user_id: userSelect.value, phone: phone }),
+        });
+        if (response.ok) {
+          const call = await response.json();
+          showMessage(message, "Queued call #" + call.id + " for user " + call.user_id + ".", "success");
+          phoneInput.value = "";
+          loadCalls();
+        } else {
+          showMessage(message, await readError(response), "error");
+        }
+      } catch (error) {
+        showMessage(message, "Cannot reach the backend.", "error");
+      }
+      button.disabled = false;
+    });
+
+    document.getElementById("upload-form").addEventListener("submit", async (event) => {
+      event.preventDefault();
+      const fileInput = document.getElementById("file");
+      const button = document.getElementById("upload-button");
+      const message = document.getElementById("upload-message");
+
+      if (fileInput.files.length === 0) {
+        showMessage(message, "Choose a CSV file first.", "error");
+        return;
+      }
+
+      const formData = new FormData();
+      formData.append("user_id", userSelect.value);
+      formData.append("file", fileInput.files[0]);
+
+      button.disabled = true;
+      try {
+        const response = await fetch("/calls/upload", { method: "POST", body: formData });
+        if (response.ok) {
+          const result = await response.json();
+          showMessage(message, result.accepted + " accepted, " + result.skipped + " skipped.", "success");
+          fileInput.value = "";
+          loadCalls();
+        } else {
+          showMessage(message, await readError(response), "error");
+        }
+      } catch (error) {
+        showMessage(message, "Cannot reach the backend.", "error");
+      }
+      button.disabled = false;
+    });
+
+    loadCalls();
+    setInterval(loadCalls, 2000);
+  </script>
+</body>
+
+</html>
