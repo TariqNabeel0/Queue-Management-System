@@ -111,13 +111,18 @@ class RavanProvider:
                 consecutive_lookup_error = False
                 status = data.get("status")
                 if isinstance(status, str) and status in TERMINAL:
+                    logger.info("call_finished_by_backup_check call_id=%s status=%s", call_id, status)
                     return TERMINAL[status]
         finally:
             self.waiters.pop(provider_id, None)
 
-    def deliver(self, session_id: object, status: object) -> bool:
-        waiter = self.waiters.get(session_uuid(session_id))
-        if waiter is None or waiter.done() or not isinstance(status, str) or status not in TERMINAL:
-            return False
-        waiter.set_result(TERMINAL[status])
-        return True
+    def deliver(self, session_id: object, status: object) -> str:
+        session = session_uuid(session_id)
+        waiter = self.waiters.get(session)
+        if waiter is None or waiter.done():
+            return "already_finished" if session in self.session_ids.values() else "unknown_session"
+        outcome = status.strip().lower().replace("-", "_") if isinstance(status, str) else None
+        if outcome not in TERMINAL:
+            return "status_not_final"
+        waiter.set_result(TERMINAL[outcome])
+        return "updated"

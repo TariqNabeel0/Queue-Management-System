@@ -308,7 +308,8 @@ def test_webhook_finishes_call_without_polling(monkeypatch):
                 assert (await client.post("/webhooks/ravan?token=hook-secret", json=started)).json()["updated"] is False
                 assert main.calls[0]["status"] == "active"
 
-                good = await client.post("/webhooks/ravan?token=hook-secret", json=completed(SESSION))
+                camel_case = {"event": "call.completed", "data": {"callSessionId": SESSION, "status": "Busy"}}
+                good = await client.post("/webhooks/ravan?token=hook-secret", json=camel_case)
                 assert good.json() == {"received": True, "updated": True}
                 await wait_until(lambda: main.calls[0]["status"] == "failed")
                 ended = main.calls[0]["ended_at"]
@@ -316,4 +317,19 @@ def test_webhook_finishes_call_without_polling(monkeypatch):
                 assert again.status_code == 200 and again.json()["updated"] is False
                 assert main.calls[0]["status"] == "failed" and main.calls[0]["ended_at"] == ended
         assert lookups == []
+    run(check())
+
+
+def test_webhook_delivery_reasons():
+    async def check():
+        provider = RavanProvider(CONFIG, None)
+        provider.session_ids[1] = SESSION
+        provider.waiters[SESSION] = asyncio.get_running_loop().create_future()
+        assert provider.deliver("019eb7e0-075d-742b-91ea-94cddde05300", "completed") == "unknown_session"
+        assert provider.deliver(None, "completed") == "unknown_session"
+        assert provider.deliver(SESSION, "in_progress") == "status_not_final"
+        assert provider.deliver(SESSION.upper(), " No-Answer ") == "updated"
+        assert provider.waiters[SESSION].result() is False
+        del provider.waiters[SESSION]
+        assert provider.deliver(SESSION, "completed") == "already_finished"
     run(check())

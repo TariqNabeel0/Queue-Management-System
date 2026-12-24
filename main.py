@@ -17,7 +17,9 @@ from queue_config import QueueSettings
 from queue_scheduler import USERS, Scheduler, Simulator
 from ravan_provider import BASE_URL, RavanProvider, validate_live_settings
 
+logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
 logger = logging.getLogger(__name__)
+SESSION_KEYS = ("call_session_id", "callSessionId", "session_id", "sessionId")
 PHONE_PATTERN = re.compile(r"\+?[0-9]+")
 COUNTRY_CODE = "91"
 INVALID_PHONE = "Phone must contain only digits, with an optional leading +."
@@ -236,10 +238,11 @@ async def ravan_webhook(payload: dict, token: str = ""):
         return {"received": True, "updated": False}
     expected = provider.settings.ravan_webhook_token
     if expected and not hmac.compare_digest(token.encode(), expected.encode()):
+        logger.warning("ravan_webhook rejected reason=invalid_token")
         raise HTTPException(status_code=401, detail="Invalid webhook token.")
-    data = payload.get("data")
-    updated = False
-    if payload.get("event") == "call.completed" and isinstance(data, dict):
-        updated = provider.deliver(data.get("call_session_id"), data.get("status"))
-    logger.info("ravan_webhook event=%s updated=%s", payload.get("event"), updated)
-    return {"received": True, "updated": updated}
+    data = payload.get("data") if isinstance(payload.get("data"), dict) else payload
+    session_id = next((data[key] for key in SESSION_KEYS if data.get(key)), None)
+    result = provider.deliver(session_id, data.get("status"))
+    logger.info("ravan_webhook event=%s session=%s status=%s result=%s fields=%s",
+                payload.get("event"), session_id, data.get("status"), result, sorted(data))
+    return {"received": True, "updated": result == "updated"}
