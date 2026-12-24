@@ -265,3 +265,55 @@ def test_local_live_destination_validation_uses_no_transport():
         async with client_for(unexpected) as client:
             assert await RavanProvider(CONFIG, client)(calls[0]) is False
     run(check())
+
+
+def test_webhook_finishes_call_without_polling(monkeypatch):
+    monkeypatch.setattr(main, "calls", [])
+    monkeypatch.setenv("QUEUE_MODE", "live")
+    monkeypatch.setenv("RAVAN_API_KEY", TEST_KEY)
+    monkeypatch.setenv("RAVAN_AGENT_ID", AGENT)
+    monkeypatch.setenv("RAVAN_FROM_PHONE", CONFIG.ravan_from_phone)
+    monkeypatch.setenv("RAVAN_WEBHOOK_TOKEN", "hook-secret")
+    monkeypatch.setenv("RAVAN_STATUS_POLL_INTERVAL", "60")
+    lookups = []
+
+    async def provider(request):
+        if request.method == "POST":
+            return accepted()
+        lookups.append(request)
+        return detail("in_progress")
+
+    monkeypatch.setattr(main, "AsyncClient",
+                        lambda **options: httpx.AsyncClient(transport=httpx.MockTransport(provider), **options))
+
+    def completed(session, status="busy"):
+        return {"event": "call.completed", "org_id": "org",
+                "data": {"call_session_id": session, "status": status}}
+
+    async def check():
+        async with main.app.router.lifespan_context(main.app):
+            ravan = main.app.state.provider
+            async with httpx.AsyncClient(transport=httpx.ASGITransport(app=main.app),
+                                         base_url="http://test") as client:
+                await client.post("/calls", json={"user_id": "A", "phone": "+14155550109"})
+                await wait_until(lambda: SESSION in ravan.waiters)
+                assert main.calls[0]["status"] == "active"
+
+                bad = await client.post("/webhooks/ravan?token=wrong", json=completed(SESSION))
+                assert bad.status_code == 401 and main.calls[0]["status"] == "active"
+                other = await client.post("/webhooks/ravan?token=hook-secret",
+                                          json=completed("019eb7e0-075d-742b-91ea-94cddde05300"))
+                assert other.json() == {"received": True, "updated": False}
+                started = {"event": "call.started", "data": {"call_session_id": SESSION}}
+                assert (await client.post("/webhooks/ravan?token=hook-secret", json=started)).json()["updated"] is False
+                assert main.calls[0]["status"] == "active"
+
+                good = await client.post("/webhooks/ravan?token=hook-secret", json=completed(SESSION))
+                assert good.json() == {"received": True, "updated": True}
+                await wait_until(lambda: main.calls[0]["status"] == "failed")
+                ended = main.calls[0]["ended_at"]
+                again = await client.post("/webhooks/ravan?token=hook-secret", json=completed(SESSION, "completed"))
+                assert again.status_code == 200 and again.json()["updated"] is False
+                assert main.calls[0]["status"] == "failed" and main.calls[0]["ended_at"] == ended
+        assert lookups == []
+    run(check())

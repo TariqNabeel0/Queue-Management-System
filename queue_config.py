@@ -16,8 +16,9 @@ class QueueSettings:
     ravan_api_key: str = field(default="", repr=False)
     ravan_from_phone: str = ""
     ravan_agent_id: str = ""
+    ravan_webhook_token: str = field(default="", repr=False)
     request_timeout: float = 10.0
-    status_poll_interval: float = 2.0
+    status_poll_interval: float = 30.0
 
     def __post_init__(self):
         if len(self.cps) != 3 or any(type(rate) is not int or rate < 0 for rate in self.cps):
@@ -54,6 +55,7 @@ class QueueSettings:
             ravan_api_key=environ.get("RAVAN_API_KEY", "").strip(),
             ravan_from_phone=environ.get("RAVAN_FROM_PHONE", "").strip(),
             ravan_agent_id=environ.get("RAVAN_AGENT_ID", "").strip(),
+            ravan_webhook_token=environ.get("RAVAN_WEBHOOK_TOKEN", "").strip(),
             request_timeout=number("RAVAN_REQUEST_TIMEOUT", 10.0, float),
-            status_poll_interval=number("RAVAN_STATUS_POLL_INTERVAL", 2.0, float),
+            status_poll_interval=number("RAVAN_STATUS_POLL_INTERVAL", 30.0, float),
         )

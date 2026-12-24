@@ -49,6 +49,7 @@ class RavanProvider:
         self.settings = settings
         self.client = client
         self.session_ids: dict[int, str] = {}
+        self.waiters: dict[str, asyncio.Future] = {}
 
     async def __call__(self, call: dict) -> bool | None:
         call_id = call["id"]
@@ -86,22 +87,37 @@ class RavanProvider:
             return None
 
         self.session_ids[call_id] = provider_id
-        consecutive_lookup_error = False
-        while True:
-            await asyncio.sleep(self.settings.status_poll_interval)
-            try:
-                async with asyncio.timeout(self.settings.request_timeout):
-                    detail = await self.client.get(f"{DETAIL_PATH}/{provider_id}")
-                result = response_object(detail) if detail.is_success else None
-            except (httpx.RequestError, TimeoutError):
-                result = None
-            data = result.get("data") if result and result.get("success") is True else None
-            if not isinstance(data, dict) or session_uuid(data.get("id")) != provider_id:
-                if not consecutive_lookup_error:
-                    logger.warning("provider_lookup_unconfirmed call_id=%s slot_retained=true", call_id)
-                consecutive_lookup_error = True
-                continue
+        waiter = asyncio.get_running_loop().create_future()
+        self.waiters[provider_id] = waiter
+        try:
             consecutive_lookup_error = False
-            status = data.get("status")
-            if isinstance(status, str) and status in TERMINAL:
-                return TERMINAL[status]
+            while True:
+                try:
+                    return await asyncio.wait_for(asyncio.shield(waiter), self.settings.status_poll_interval)
+                except TimeoutError:
+                    pass
+                try:
+                    async with asyncio.timeout(self.settings.request_timeout):
+                        detail = await self.client.get(f"{DETAIL_PATH}/{provider_id}")
+                    result = response_object(detail) if detail.is_success else None
+                except (httpx.RequestError, TimeoutError):
+                    result = None
+                data = result.get("data") if result and result.get("success") is True else None
+                if not isinstance(data, dict) or session_uuid(data.get("id")) != provider_id:
+                    if not consecutive_lookup_error:
+                        logger.warning("provider_lookup_unconfirmed call_id=%s slot_retained=true", call_id)
+                    consecutive_lookup_error = True
+                    continue
+                consecutive_lookup_error = False
+                status = data.get("status")
+                if isinstance(status, str) and status in TERMINAL:
+                    return TERMINAL[status]
+        finally:
+            self.waiters.pop(provider_id, None)
+
+    def deliver(self, session_id: object, status: object) -> bool:
+        waiter = self.waiters.get(session_uuid(session_id))
+        if waiter is None or waiter.done() or not isinstance(status, str) or status not in TERMINAL:
+            return False
+        waiter.set_result(TERMINAL[status])
+        return True

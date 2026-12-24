@@ -1,5 +1,6 @@
 import asyncio
 import csv
+import hmac
 import io
 import logging
 import re
@@ -54,6 +55,7 @@ async def lifespan(application: FastAPI):
                     timeout=settings.request_timeout, follow_redirects=False,
                 ))
                 handler = RavanProvider(settings, client)
+                application.state.provider = handler
             else:
                 handler = Simulator(settings)
             scheduler = Scheduler(calls, settings, handler)
@@ -67,6 +69,7 @@ async def lifespan(application: FastAPI):
                     await task
     finally:
         application.state.scheduler = None
+        application.state.provider = None
         application.state.queue_lifespan_active = False
 
 
@@ -224,3 +227,19 @@ async def call_campaign(campaign_id: int):
         campaign["call_ids"].append(call["id"])
     campaign["status"] = "called"
     return campaign
+
+
+@app.post("/webhooks/ravan")
+async def ravan_webhook(payload: dict, token: str = ""):
+    provider = getattr(app.state, "provider", None)
+    if provider is None:
+        return {"received": True, "updated": False}
+    expected = provider.settings.ravan_webhook_token
+    if expected and not hmac.compare_digest(token.encode(), expected.encode()):
+        raise HTTPException(status_code=401, detail="Invalid webhook token.")
+    data = payload.get("data")
+    updated = False
+    if payload.get("event") == "call.completed" and isinstance(data, dict):
+        updated = provider.deliver(data.get("call_session_id"), data.get("status"))
+    logger.info("ravan_webhook event=%s updated=%s", payload.get("event"), updated)
+    return {"received": True, "updated": updated}
