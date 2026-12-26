@@ -120,6 +120,7 @@ def metrics(rows, billed=None):
         "conversation_minutes": round(sum(durations) / 60, 2) if durations else None,
         "average_duration_sec": average(durations),
         "average_wait_sec": average([row["queue_wait_sec"] for row in rows]),
+        "average_latency_ms": average([row["latency_ms"] for row in rows]),
         "credits": sum_decimal(billed, "total_credits"),
         "billed_calls": sum(row["total_credits"] is not None for row in billed),
         "pending_billing": sum(row["mode"] == "live" and row["total_credits"] is None

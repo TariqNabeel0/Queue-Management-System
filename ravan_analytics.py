@@ -1,7 +1,7 @@
 """Read-only Ravan organization analytics and verified session reconciliation."""
 
 import asyncio
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 from time import monotonic
 
@@ -15,6 +15,7 @@ LIST_PATH = "/api/v1/calling/call-sessions"
 PROFILE_FIELDS = ("id", "name", "total_credits", "max_credits", "plan_name", "sub_status",
                   "period_end", "max_concurrency", "max_agents", "can_use_api", "api_rate_limit",
                   "extra_credit_price", "can_record_calls")
+LATENCY_WINDOW = timedelta(hours=1)
 
 
 def iso_timestamp(value):
@@ -78,6 +79,7 @@ class RavanAnalytics:
         self.sync_lock = asyncio.Lock()
         self.sync_status = {"state": "idle", "updated_at": None, "count": 0}
         self.reconcile_attempts = {}
+        self.latency_attempt = -float("inf")
 
     async def read(self, path, operation, params=None):
         error = "unavailable"
@@ -205,3 +207,24 @@ class RavanAnalytics:
                     "status": "completed" if TERMINAL[record["provider_status"]] else "failed",
                     "completion_source": "reconciliation",
                 })
+        await self.sync_latency()
+
+    async def sync_latency(self):
+        # callLatencyMs is documented only on List Call Sessions, not on session detail,
+        # so recently finished calls without latency are matched from a short listing window.
+        if not self.org_id or monotonic() - self.latency_attempt < self.ttl:
+            return
+        cutoff = (datetime.now(UTC) - LATENCY_WINDOW).isoformat(timespec="milliseconds").replace("+00:00", "Z")
+        pending = [row for row in self.store.rows("live")
+                   if row["provider_session_id"] and row["status"] in ("completed", "failed")
+                   and row["latency_ms"] is None and row["dispatched_at"] and (row["ended_at"] or "") >= cutoff]
+        if not pending:
+            return
+        self.latency_attempt = monotonic()
+        earliest = min(datetime.fromisoformat(row["dispatched_at"]) for row in pending) - timedelta(minutes=1)
+        await self.sync_history({"started_after": earliest.isoformat(timespec="seconds").replace("+00:00", "Z"),
+                                 "sort_order": "desc"})
+        latency = {row["provider_session_id"]: row.get("latency_ms") for row in self.store.organization_rows(self.org_id)}
+        for row in pending:
+            if latency.get(row["provider_session_id"]) is not None:
+                self.store.update(row["id"], {"latency_ms": latency[row["provider_session_id"]]})

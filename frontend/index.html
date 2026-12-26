@@ -333,6 +333,34 @@
       </div>
     </section>
 
+    <section class="stats" aria-label="Live usage">
+      <div class="card">
+        <div class="stat-label">Live concurrency</div>
+        <div class="stat-value" id="usage-concurrency">—</div>
+        <div class="hint" id="usage-concurrency-note">Shared slots in use</div>
+      </div>
+      <div class="card">
+        <div class="stat-label">Live CPS (last second)</div>
+        <div class="stat-value" id="usage-cps">—</div>
+        <div class="hint" id="usage-cps-note">—</div>
+      </div>
+      <div class="card">
+        <div class="stat-label">Credits consumed</div>
+        <div class="stat-value" id="usage-credits">—</div>
+        <div class="hint" id="usage-credits-note">—</div>
+      </div>
+      <div class="card">
+        <div class="stat-label">Credit balance (Ravan)</div>
+        <div class="stat-value" id="usage-balance">—</div>
+        <div class="hint" id="usage-balance-note">—</div>
+      </div>
+      <div class="card">
+        <div class="stat-label">Avg call latency (Ravan)</div>
+        <div class="stat-value" id="usage-latency">—</div>
+        <div class="hint" id="usage-latency-note">—</div>
+      </div>
+    </section>
+
     <form id="limits-form" class="card">
       <h2>Limits</h2>
       <div class="limits">
@@ -872,14 +900,103 @@
       button.disabled = false;
     });
 
+    function setText(id, text) {
+      document.getElementById(id).textContent = text;
+    }
+
+    function formatCredits(value) {
+      if (value === null || value === undefined) {
+        return "—";
+      }
+      const number = Number(value);
+      return Number.isFinite(number) ? number.toLocaleString(undefined, { maximumFractionDigits: 2 }) : String(value);
+    }
+
+    async function loadUsage() {
+      try {
+        const response = await fetch("/api/dashboard/live");
+        if (!response.ok) {
+          return;
+        }
+        const live = await response.json();
+        setText("usage-concurrency", live.occupied + " / " + live.capacity);
+        let used = 0;
+        let limit = 0;
+        const perUser = [];
+        for (const user of ["A", "B", "C"]) {
+          const cps = live.cps[user];
+          used += cps.used;
+          limit += cps.limit;
+          perUser.push(user + " " + cps.used + "/" + cps.limit);
+        }
+        setText("usage-cps", used + " / " + limit);
+        setText("usage-cps-note", perUser.join(" · "));
+      } catch (error) {
+      }
+    }
+
+    const BALANCE_STATES = {
+      simulation: "Live mode only",
+      configuration_required: "Set RAVAN_ORG_ID to load",
+      pending: "Loading…",
+      unavailable: "Ravan profile unavailable",
+    };
+
+    async function loadCredits() {
+      try {
+        const response = await fetch("/api/dashboard/credits");
+        if (!response.ok) {
+          return;
+        }
+        const credits = await response.json();
+        setText("usage-credits", formatCredits(credits.application_total));
+        const creditsNote = "Today " + formatCredits(credits.today) + " · " + credits.pending_billing + " awaiting billing";
+        setText("usage-credits-note", creditsNote);
+
+        const organization = credits.organization;
+        const profile = organization.data;
+        setText("usage-balance", formatCredits(profile ? profile.total_credits : null));
+        let balanceNote = BALANCE_STATES[organization.state] || "";
+        if (profile) {
+          balanceNote = (profile.max_credits !== null ? "Max " + formatCredits(profile.max_credits) : "")
+            + (organization.state === "stale" ? " (stale)" : "")
+            + (credits.low_credit ? " · Low balance" : "");
+        }
+        setText("usage-balance-note", balanceNote || "—");
+        setText("usage-concurrency-note", profile && profile.max_concurrency !== null
+          ? "Shared slots in use · Ravan plan max " + profile.max_concurrency
+          : "Shared slots in use");
+      } catch (error) {
+      }
+    }
+
+    async function loadLatency() {
+      try {
+        const response = await fetch("/api/dashboard/overview");
+        if (!response.ok) {
+          return;
+        }
+        const overview = await response.json();
+        const latency = overview.metrics.average_latency_ms;
+        setText("usage-latency", latency === null ? "—" : Math.round(latency) + " ms");
+        setText("usage-latency-note", overview.mode === "live" ? "Last 7 days" : "Live mode only");
+      } catch (error) {
+      }
+    }
+
     async function refreshQueue() {
       await loadCalls();
+      await loadUsage();
       const pending = latestCalls.some((call) => call.status === "active" || call.status === "queued");
       setTimeout(refreshQueue, pending ? 500 : 2000);
     }
 
     loadLimits();
     refreshQueue();
+    loadCredits();
+    setInterval(loadCredits, 10000);
+    loadLatency();
+    setInterval(loadLatency, 10000);
   </script>
 </body>
 
