@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="referrer" content="no-referrer">
+  <title>Queue Console | Analytics</title>
+  <link rel="stylesheet" href="/dashboard-assets/dashboard.css">
+  <script src="/dashboard-assets/dashboard.js" defer></script>
+</head>
+<body>
+  <aside class="sidebar">
+    <a class="brand" href="/dashboard"><span class="brand-mark">Q</span><span>Queue Console<small>Operations workspace</small></span></a>
+    <nav aria-label="Dashboard navigation">
+      <span class="nav-label">Workspace</span>
+      <button data-view="overview" class="nav-item"><span aria-hidden="true">▦</span> Overview</button>
+      <button data-view="live" class="nav-item"><span aria-hidden="true">◉</span> Live calls</button>
+      <button data-view="history" class="nav-item"><span aria-hidden="true">☷</span> Call history</button>
+      <button data-view="billing" class="nav-item"><span aria-hidden="true">◇</span> Credits &amp; billing</button>
+      <span class="nav-label">Management</span>
+      <button data-view="users" class="nav-item"><span aria-hidden="true">♙</span> Users</button>
+      <button data-view="agents" class="nav-item"><span aria-hidden="true">✧</span> Voice agents</button>
+      <button data-view="organization" class="nav-item"><span aria-hidden="true">▤</span> Organization calls</button>
+      <button data-view="system" class="nav-item"><span aria-hidden="true">⌁</span> System health</button>
+      <a class="nav-item submit-link" href="/"><span aria-hidden="true">＋</span> Submit calls</a>
+    </nav>
+    <div class="sidebar-footer"><span class="status-dot"></span> Local operator workspace</div>
+  </aside>
+  <main>
+    <header class="topbar">
+      <div><p class="eyebrow">Queue operations</p><h1 id="page-title">Overview</h1><p id="page-description" class="muted"></p></div>
+      <div class="top-actions"><span id="mode-badge" class="pill">Connecting</span><button class="button secondary" id="refresh" type="button">↻ Refresh</button></div>
+    </header>
+    <div class="toolbar" id="range-toolbar">
+      <label>Period <select id="period"><option value="today">Today</option><option value="7" selected>Last 7 days</option><option value="30">Last 30 days</option><option value="custom">Custom range</option></select></label>
+      <label>From <input id="start" type="date"></label>
+      <label>To <input id="end" type="date"></label>
+      <label id="mode-control">Dataset <select id="mode"><option value="simulation">Simulation</option><option value="live">Live</option></select></label>
+      <span id="freshness" class="muted freshness" role="status">Loading data…</span>
+    </div>
+    <section id="history-controls" class="toolbar" hidden aria-label="History filters">
+      <label class="search-label">Search<input id="search" type="search" placeholder="Call ID, agent, last 4 digits"></label>
+      <label>User<select id="user"><option value="">All users</option><option>A</option><option>B</option><option>C</option></select></label>
+      <label>Agent<input id="agent" placeholder="Agent ID or name"></label>
+      <label>Status<select id="status"><option value="">All statuses</option><option>queued</option><option>active</option><option>completed</option><option>failed</option><option>busy</option><option>no_answer</option><option>voicemail</option><option>interrupted</option></select></label>
+      <label>Sort<select id="sort"><option value="queued_at">Submitted</option><option value="provider_started_at">Started</option><option value="duration_sec">Duration</option><option value="total_credits">Credits</option><option value="id">Call ID</option><option value="status">Status</option></select></label>
+      <label>Order<select id="order"><option value="desc">Descending</option><option value="asc">Ascending</option></select></label>
+      <button class="button primary" id="apply-filters">Apply</button><a class="button secondary" id="export" href="#">Export CSV</a>
+    </section>
+    <div id="notice" role="alert" hidden></div>
+    <div id="content" aria-live="polite" aria-busy="true"><div class="panel loading">Loading dashboard…</div></div>
+  </main>
+  <dialog id="detail-dialog" aria-labelledby="detail-title">
+    <div class="dialog-header"><div><p class="eyebrow">Call record</p><h2 id="detail-title">Call details</h2></div><button id="close-detail" class="button secondary" autofocus>Close</button></div>
+    <div id="detail-body"></div>
+  </dialog>
+</body>
+</html>

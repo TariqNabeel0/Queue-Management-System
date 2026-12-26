@@ -3,6 +3,7 @@
 from dataclasses import dataclass, field
 from math import isfinite
 from os import environ
+from uuid import UUID
 
 
 @dataclass(frozen=True)
@@ -18,6 +19,8 @@ class QueueSettings:
     ravan_agent_id: str = ""
     request_timeout: float = 10.0
     status_poll_interval: float = 2.0
+    ravan_webhook_token: str = field(default="", repr=False)
+    ravan_org_id: UUID | None = None
 
     def __post_init__(self):
         if len(self.cps) != 3 or any(type(rate) is not int or rate < 0 for rate in self.cps):
@@ -44,6 +47,11 @@ class QueueSettings:
         success = environ.get("QUEUE_SIMULATION_SUCCESS", "true").strip().lower()
         if success not in {"true", "false"}:
             raise ValueError("QUEUE_SIMULATION_SUCCESS must be true or false")
+        org_id = environ.get("RAVAN_ORG_ID", "").strip()
+        try:
+            ravan_org_id = UUID(org_id) if org_id else None
+        except ValueError:
+            raise ValueError("RAVAN_ORG_ID must be an organization UUID") from None
         return cls(
             cps=tuple(number(f"QUEUE_CPS_{user}", 2, int) for user in "ABC"),
             concurrency=number("QUEUE_CONCURRENCY", 3, int),
@@ -56,4 +64,6 @@ class QueueSettings:
             ravan_agent_id=environ.get("RAVAN_AGENT_ID", "").strip(),
             request_timeout=number("RAVAN_REQUEST_TIMEOUT", 10.0, float),
             status_poll_interval=number("RAVAN_STATUS_POLL_INTERVAL", 2.0, float),
+            ravan_webhook_token=environ.get("RAVAN_WEBHOOK_TOKEN", "").strip(),
+            ravan_org_id=ravan_org_id,
         )

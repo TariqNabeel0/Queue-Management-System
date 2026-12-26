@@ -45,12 +45,15 @@ class Scheduler:
 
     def __init__(self, calls: list[dict], settings: QueueSettings, handler: Handler,
                  *, clock: Callable[[], int] = monotonic_ns,
-                 observe: Callable[[CallEvent], None] | None = None):
+                 observe: Callable[[CallEvent], None] | None = None,
+                 on_change: Callable[[dict], None] | None = None):
         self.calls = calls
         self.settings = settings
         self.handler = handler
         self.clock = clock
         self.observe = observe
+        self.on_change = on_change
+        self.heartbeat = None
         self.starts = {user: deque() for user in USERS}
         self.cursor = 0
         self._wake = asyncio.Event()
@@ -63,6 +66,8 @@ class Scheduler:
         self._wake.set()
 
     def _emit(self, call: dict, time_ns: int) -> None:
+        if self.on_change is not None:
+            self.on_change(call)
         if self.observe is not None:
             self.observe(CallEvent(call["id"], call["user_id"], call["status"], time_ns))
 
@@ -75,6 +80,27 @@ class Scheduler:
         for history in self.starts.values():
             while history and now - history[0] >= SECOND:
                 history.popleft()
+
+    def snapshot(self):
+        """Read scheduler state without claiming slots or moving the cursor."""
+        now = self.clock()
+        active = [call for call in self.calls if call["status"] == "active"]
+        queued = [call for call in self.calls if call["status"] == "queued"]
+        available = max(0, self.settings.concurrency - len(active))
+        cps = {user: {"used": sum(now - start < SECOND for start in self.starts[user]),
+                      "limit": self.settings.cps[index]} for index, user in enumerate(USERS)}
+        eligible = []
+        for offset in range(len(USERS)):
+            user = USERS[(self.cursor + offset) % len(USERS)]
+            first = next((call for call in queued if call["user_id"] == user), None)
+            if first and cps[user]["used"] < cps[user]["limit"]:
+                eligible.append(first["id"])
+        working = {task.get_name() for task in self._workers if not task.done()}
+        return {"active": active, "queued": queued, "occupied": len(active),
+                "capacity": self.settings.concurrency, "available": available, "cps": cps,
+                "next_eligible": eligible[:available], "running": self._running,
+                "heartbeat": self.heartbeat, "waiting_reason": self._waiting,
+                "unverified": [call["id"] for call in active if f"call-{call['id']}" not in working]}
 
     def claim_next(self) -> dict | None:
         if sum(call["status"] == "active" for call in self.calls) >= self.settings.concurrency:
@@ -144,6 +170,7 @@ class Scheduler:
         self._running = True
         try:
             while True:
+                self.heartbeat = utc_timestamp()
                 self._wake.clear()
                 while (call := self.claim_next()) is not None:
                     worker = asyncio.create_task(self._execute(call), name=f"call-{call['id']}")

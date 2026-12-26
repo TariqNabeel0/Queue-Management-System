@@ -872,9 +872,14 @@
       button.disabled = false;
     });
 
+    async function refreshQueue() {
+      await loadCalls();
+      const pending = latestCalls.some((call) => call.status === "active" || call.status === "queued");
+      setTimeout(refreshQueue, pending ? 500 : 2000);
+    }
+
     loadLimits();
-    loadCalls();
-    setInterval(loadCalls, 2000);
+    refreshQueue();
   </script>
 </body>
 

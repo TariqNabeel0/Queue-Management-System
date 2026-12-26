@@ -117,7 +117,8 @@ established that B1 released its slot first.
   source and destination numbers, and `X-Api-Key`. The adapter keeps the returned
   session UUID internally. The public API retains its six original fields. [Create Call reference](https://docs.ravan.ai/api-reference/calling/create-call)
 - The adapter polls the authenticated session detail endpoint. A matching session
-  ID and `completed` finalize successfully. The documented terminal outcomes
+  ID and `completed` finalize successfully, including recipient hangups reported
+  as completed. The documented terminal outcomes
   `failed`, `busy`, `no_answer`, and `voicemail` finalize as failed. Other
   statuses and unsuccessful lookups keep the call active. [Session Detail reference](https://docs.ravan.ai/api-reference/calling/get-session-detail) · [After-Call outcomes](https://docs.ravan.ai/api-reference/webhooks/call-completed)
 - Explicit create rejections including 429 are recorded as failures without
@@ -127,11 +128,58 @@ established that B1 released its slot first.
   provider account before restarting or resuming live dispatch. The public
   create-call reference supplies the session ID on success and does not specify a
   safe idempotency or request-status lookup for a missing acknowledgement. [Create Call reference](https://docs.ravan.ai/api-reference/calling/create-call) · [Agni error codes](https://docs.ravan.ai/guides/error-codes)
-- Agni documents an after-call webhook, but the reviewed webhook references do not
-  document an authenticity mechanism. Polling is the implemented completion path.
-  A production webhook receiver and duplicate webhook delivery tests remain
-  pending that authentication contract. Duplicate and conflicting terminal
-  updates were verified at the scheduler finalization boundary. [Webhook guide](https://docs.ravan.ai/guides/webhooks) · [After-Call Webhook reference](https://docs.ravan.ai/api-reference/webhooks/call-completed)
+- The live backend accepts `POST /webhooks/ravan` in two formats. The public
+  reference uses `call.completed` with `org_id` and `data`. Observed live agent
+  deliveries use `call_completed` with `call_session.id`,
+  `call_session.organization_id`, and `call_session.status`. Both become the same
+  completion hint. Other event types such as `room_started` receive HTTP 422.
+  Agni's public reference does not specify a delivery signature or authentication header, so the callback
+  wakes the call worker for an authenticated session-detail check. The worker
+  uses that response to determine the outcome and stops polling after confirmation.
+  Periodic polling covers missing callbacks and inconclusive checks.
+  [After-Call Webhook reference](https://docs.ravan.ai/api-reference/webhooks/call-completed)
+
+### Configure and verify webhook delivery
+
+1. Set the live environment variables shown in `.env.example` in your deployment
+   environment. Start one worker. Set the application log level to INFO to see
+   `ravan_completion_hint_received`, `provider_terminal_confirmed`, and
+   `call_finalized`. Expose the receiver
+   through HTTPS at a URL such as
+   `https://queue.example.com/webhooks/ravan`.
+2. In the Ravan agent builder, open **Webhook Settings**, add that URL to the
+   agent, and save. The standard registration takes a URL. Leave
+   `RAVAN_WEBHOOK_TOKEN` empty for direct delivery. If your gateway or sender
+   can reliably supply the backend's optional `X-Ravan-Webhook-Token` header,
+   set the same value in `RAVAN_WEBHOOK_TOKEN`. A mismatched or missing header
+   then receives HTTP 401. Even with that header, session detail must confirm
+   the terminal status. Optionally set `RAVAN_ORG_ID` to your organization
+   UUID. A callback from another organization then gets HTTP 403, and a
+   session-detail result must also match the configured organization.
+3. For local delivery testing, run the live backend on localhost and forward an
+   HTTPS tunnel to it. Use a test agent and expose only the webhook through
+   a local reverse proxy or ingress rule. The demo's call and settings routes
+   have no application authentication. Register the tunnel's HTTPS URL with
+   `/webhooks/ravan` appended. Repeat registration if the tunnel URL changes.
+4. With approval to make test calls, use one concurrency slot and queue two
+   calls for users with available CPS. Let the test agent end the first call.
+   Check the ingress access log for a 200 on `POST /webhooks/ravan` and the
+   backend log for `ravan_completion_hint_received event=call_completed`, then
+   check for `provider_terminal_confirmed`, `call_finalized`, and the next
+   `call_dispatched`. Use `GET /calls` to verify
+   the first call's terminal status and timestamp. A 200 acknowledges the hint.
+   `provider_terminal_confirmed trigger=webhook` identifies confirmation by a
+   lookup awakened by a webhook. `trigger=polling` identifies confirmation by
+   a scheduled fallback lookup, including an in-flight poll that wins the race.
+
+The callback accelerates a single lookup per mapped session. Duplicate hints
+coalesce, and early hints are held in a bounded cache during call creation.
+Unknown sessions never cause a provider lookup. The callback, fallback polling,
+and call finalization share one worker per call, so they share the same
+concurrency and CPS rules. For production, apply webhook ingress rate and
+request-size limits, restrict the other routes, and use durable queue/session
+storage with a reconciliation process for uncertain calls before scaling to
+multiple workers or replicas.
 
 Live account access and behavior remain unverified. Use a single worker and one
 replica. The call list, scheduler cursor, rate histories, and provider IDs are
